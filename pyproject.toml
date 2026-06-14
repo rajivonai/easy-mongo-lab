@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "easy-mongo-lab"
+version = "0.1.0"
+description = "One-command MongoDB replica set lab — 3-node RS, mongo-exporter, Prometheus, Grafana"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Rajiv", email = "saivadba@gmail.com" }]
+keywords = ["mongodb", "replica-set", "lab", "docker", "prometheus", "grafana"]
+dependencies = ["typer>=0.12", "rich>=13", "pyyaml>=6"]
+
+[project.scripts]
+easy-mongo-lab = "easy_mongo_lab.cli:app"
+
+[project.urls]
+Homepage = "https://github.com/rajivonai/easy-mongo-lab"
+
+[tool.hatch.build.targets.wheel]
+packages = ["easy_mongo_lab"]

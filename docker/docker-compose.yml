@@ -1,0 +1,119 @@
+version: "3.8"
+
+x-mongo-common: &mongo-common
+  image: mongo:7.0
+  restart: unless-stopped
+
+services:
+  # ── Replica Set ─────────────────────────────────────────────────────────────
+  mongo1:
+    <<: *mongo-common
+    hostname: mongo1
+    command: mongod --replSet rs0 --bind_ip_all --port 27017
+    ports: ["27017:27017"]
+    volumes:
+      - mongo1_data:/data/db
+    healthcheck:
+      test: mongosh --port 27017 --eval "db.runCommand({ping:1})" --quiet
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  mongo2:
+    <<: *mongo-common
+    hostname: mongo2
+    command: mongod --replSet rs0 --bind_ip_all --port 27017
+    ports: ["27018:27017"]
+    volumes:
+      - mongo2_data:/data/db
+    healthcheck:
+      test: mongosh --port 27017 --eval "db.runCommand({ping:1})" --quiet
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  mongo3:
+    <<: *mongo-common
+    hostname: mongo3
+    command: mongod --replSet rs0 --bind_ip_all --port 27017
+    ports: ["27019:27017"]
+    volumes:
+      - mongo3_data:/data/db
+    healthcheck:
+      test: mongosh --port 27017 --eval "db.runCommand({ping:1})" --quiet
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Init: replica set + seed data
+  mongo-init:
+    image: mongo:7.0
+    depends_on:
+      mongo1: { condition: service_healthy }
+      mongo2: { condition: service_healthy }
+      mongo3: { condition: service_healthy }
+    restart: "no"
+    volumes:
+      - ./mongo/init.js:/init.js:ro
+    entrypoint: |
+      bash -c "
+        echo 'Initiating replica set...'
+        mongosh --host mongo1:27017 --eval \"
+          rs.initiate({
+            _id: 'rs0',
+            members: [
+              {_id: 0, host: 'mongo1:27017', priority: 2},
+              {_id: 1, host: 'mongo2:27017', priority: 1},
+              {_id: 2, host: 'mongo3:27017', priority: 1}
+            ]
+          })
+        \"
+        sleep 8
+        echo 'Seeding data...'
+        mongosh 'mongodb://mongo1:27017/lab?replicaSet=rs0' /init.js
+        echo 'Done.'
+      "
+
+  # ── Observability ────────────────────────────────────────────────────────────
+  mongo-exporter:
+    image: percona/mongodb_exporter:0.40
+    command:
+      - --mongodb.uri=mongodb://mongo1:27017/?replicaSet=rs0
+      - --collect-all
+      - --compatible-mode
+    ports: ["9216:9216"]
+    depends_on:
+      mongo1: { condition: service_healthy }
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9090:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    ports: ["3000:3000"]
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    restart: unless-stopped
+
+volumes:
+  mongo1_data:
+  mongo2_data:
+  mongo3_data:
+  prometheus_data:
+  grafana_data:
